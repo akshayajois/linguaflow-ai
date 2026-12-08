@@ -1,21 +1,18 @@
-
 # Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 
-# Environment secrets
+# Environment files
 .env
 .env.*
-!.env.example
 
-# React
+# Node
 node_modules/
 dist/
 
-# Editor and system
+# Editor
 .vscode/
 .DS_Store
 Thumbs.db
-    

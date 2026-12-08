@@ -1,7 +1,19 @@
 
-import httpx
+import os
+from pathlib import Path
 
-API_URL = "https://api.mymemory.translated.net/get"
+from dotenv import load_dotenv
+from google import genai
+
+env_path = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(env_path)
+
+API_KEY = os.getenv("GEMINI_API_KEY")
+
+MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash"
+]
 
 LANGUAGES = {
     "en": "English",
@@ -26,33 +38,82 @@ LANGUAGES = {
 
 
 async def translate_text(text: str, source: str, target: str):
+
+    text = text.strip()
+
+    if not text:
+        raise ValueError("Please enter some text.")
+
     if target not in LANGUAGES:
-        raise ValueError("Unsupported target language")
+        raise ValueError("Unsupported target language.")
 
     if source != "auto" and source not in LANGUAGES:
-        raise ValueError("Unsupported source language")
+        raise ValueError("Unsupported source language.")
 
     if source == target:
         return text, source
 
-    langpair = f"{source}|{target}"
+    if not API_KEY:
+        raise RuntimeError("Gemini API key is missing.")
 
-    params = {
-        "q": text,
-        "langpair": langpair
-    }
+    source_name = LANGUAGES.get(source, "the detected language")
+    target_name = LANGUAGES[target]
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        response = await client.get(API_URL, params=params)
-        response.raise_for_status()
-        data = response.json()
+    prompt = f"""
+You are a professional multilingual translator.
 
-    if data.get("responseStatus") != 200:
-        raise RuntimeError("Translation provider could not process the request")
+Translate the complete text into {target_name}.
 
-    translated = data.get("responseData", {}).get("translatedText")
+Source language: {source_name}
 
-    if not translated:
-        raise RuntimeError("No translation was returned")
+Instructions:
+- Translate the entire text.
+- Never stop in the middle of a sentence.
+- Preserve exact meaning, tone and emotion.
+- Use natural and grammatically correct language.
+- Do not summarize or shorten.
+- Do not answer questions in the text.
+- Do not add explanations.
+- Return only the translated text.
 
-    return translated, source
+Text:
+{text}
+"""
+
+    errors = []
+
+    for model in MODELS:
+
+        try:
+            print(f"Trying model: {model}", flush=True)
+
+            async with genai.Client(api_key=API_KEY).aio as client:
+                response = await client.models.generate_content(
+                    model=model,
+                    contents=prompt
+                )
+
+            translated = (response.text or "").strip()
+
+            if translated:
+                print(f"Success using {model}", flush=True)
+                return translated, source
+
+            errors.append(f"{model}: Empty response")
+
+        except Exception as error:
+            print(f"{model} failed: {repr(error)}", flush=True)
+            errors.append(f"{model}: {error}")
+
+    raise RuntimeError(
+        "All translation models failed. " + " | ".join(errors)
+    )
+
+
+async def translate_text_stream(text: str, source: str, target: str):
+
+    translated, detected_source = await translate_text(
+        text, source, target
+    )
+
+    yield translated

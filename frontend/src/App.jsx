@@ -41,23 +41,48 @@ function App() {
     setCopied(false)
 
     try {
-      const response = await fetch(`${API_URL}/translate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: input,
-          source_language: source,
-          target_language: target
-        })
-      })
+     
+const response = await fetch(`${API_URL}/translate/stream`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    text: input,
+    source_language: source,
+    target_language: target
+  })
+})
 
-      const data = await response.json()
+if (!response.ok) {
+  const data = await response.json()
+  throw new Error(data.detail || 'Translation failed.')
+}
 
-      if (!response.ok) {
-        throw new Error(data.detail || 'Translation failed.')
-      }
+if (!response.body) {
+  throw new Error('Streaming is not supported by this browser.')
+}
 
-      setOutput(data.translated_text)
+const reader = response.body.getReader()
+const decoder = new TextDecoder()
+
+let translatedText = ''
+
+while (true) {
+  const { done, value } = await reader.read()
+
+  if (done) break
+
+  translatedText += decoder.decode(value, { stream: true })
+  setOutput(translatedText)
+}
+
+translatedText += decoder.decode()
+
+if (translatedText.includes('[TRANSLATION_ERROR]')) {
+  throw new Error('Translation interrupted. Please try again.')
+}
+
+setOutput(translatedText.trim())
+
     } catch (err) {
       setError(err.message || 'Something went wrong. Please try again.')
     } finally {
